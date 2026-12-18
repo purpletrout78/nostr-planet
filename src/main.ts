@@ -46,7 +46,7 @@ function open(mid: boolean, ...kids: (Node | string)[]) { const c = el('div', 'c
 function closeMenu() { menu.className = ''; menu.replaceChildren(); paused = false; canvas.focus(); }
 const btns = (...b: Node[]) => { const d = el('div', 'btns'); d.append(...b); return d; }, p = (s: string, c = '') => el('p', c, s), h2 = (s: string) => el('h2', '', s);
 /** Inside OpenGame's frame links go through its own dialog; standalone, the browser opens them. */
-function nostrLink() { const a = el('a', '', 'nostr.com') as HTMLAnchorElement; a.href = 'https://nostr.com'; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.onclick = (e) => { if (window.parent !== window) { e.preventDefault(); void og.openLink('https://nostr.com').catch(() => {}); } }; return a; }
+function nostrLink() { const a = el('a', '', 'nostr.org') as HTMLAnchorElement; a.href = 'https://nostr.org/'; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.onclick = (e) => { if (window.parent !== window) { e.preventDefault(); void og.openLink('https://nostr.org/').catch(() => {}); } }; return a; }
 function title() {
   const what = p('Nostr is an open social network, like a public message board that no company owns. Learn more at ', 'what'); what.append(nostrLink(), '.');
   const w = el('div', 'world'), mine = planet.key === id.pk, s = store.get(SAVE), best = store.get(BEST); w.append(el('b', '', planet.name), el('small', '', `${mine ? 'Grown from your key' : 'Grown from'} ${shortNpub(planet.key)}`), `${planet.trait.name}: ${planet.trait.desc.toLowerCase()}`); if (best) w.append(el('small', '', `Your best: night ${best.night}, ${best.score.toLocaleString('en')} points`));
