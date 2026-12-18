@@ -17,6 +17,8 @@ npm run build    # static files in dist/
 
 ## How Nostr is used
 
+Nostr is an open social network that no single company runs. It is not a cryptocurrency, and this game has no coins, tokens or payments. A Nostr key works like an account name.
+
 - **Planets.** A public key seeds the terrain, colours, relay positions and planet trait. Paste any `npub` to visit that planet.
 - **Identity.** The game creates a key in your browser on first launch, with no sign-in. It is encrypted in IndexedDB with a WebCrypto key that scripts cannot export. Code running on the same page could still use it, so treat it as a game identity.
 - **Weather.** Posts drop stars, likes charge an aurora, and deletions spawn echoes. Post text is never shown. With no connection, a local simulation takes over.

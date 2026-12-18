@@ -3,3 +3,4 @@ dist/
 .opengame/
 *.local
 .env*
+.vercel
