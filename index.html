@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NostrPlanet</title>
+<meta name="description" content="Your key grows a planet. Keep its signal alive through the night.">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+</head>
+<body>
+<canvas id="c" aria-label="Game view"></canvas>
+<div id="hud" hidden>
+  <div id="res"><div class="r w"><i></i><b>0</b><span>wood</span></div><div class="r s"><i></i><b>0</b><span>stone</span></div><div class="r g"><i></i><b>0</b><span>shards</span></div></div>
+  <div id="top"><div id="dial"><b id="phase">Day 1</b><div id="track"><div id="fill"></div></div><span id="clock"></span></div><p id="goal"></p></div>
+  <div id="feed"><div id="feedhead"><i></i><span></span></div><div id="aur"><div></div></div><ul></ul></div>
+  <div id="side"><canvas id="map" width="320" height="320"></canvas><div id="relays"></div></div>
+  <div id="me"><div id="hpb"><div></div><span></span></div><div id="perks"></div></div>
+  <div id="bar"></div><div id="tip"></div><div id="prompt"></div><div id="offer"></div><div id="banner"><b></b><span></span></div><div id="toast" role="status"></div><div id="float"></div><div id="marks"></div><div id="vig"></div><div id="fps"></div>
+</div>
+<div id="menu"></div>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>

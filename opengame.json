@@ -1,0 +1,19 @@
+{
+  "title": "Nostr Planet",
+  "tagline": "Every key grows a planet. Keep its signal alive through the night.",
+  "description": "Walk all the way around a tiny planet grown from a Nostr key. Gather wood, stone and shards, build turrets and walls by day, and hold back the Static at night. Light all six relays and survive the last stand to win. Live activity on the Nostr network shapes the world as you play: posts fall as stars, likes build a healing aurora and deleted posts come back as hostile echoes. Play alone, or share a planet with up to three friends who can drop in at any time.",
+  "genre": "party-social-sandbox",
+  "kind": "game",
+  "build": { "command": "npm run build", "output": "dist" },
+  "controls": ["keyboard", "mouse"],
+  "players": { "mode": "private", "min": 1, "max": 4 },
+  "requires": { "renderer": "webgl2", "desktopOnly": true },
+  "leaderboards": [{ "key": "signal", "order": "desc", "label": "Signal kept", "min": 0, "max": 500000 }],
+  "achievements": [
+    { "id": "first_dawn", "title": "First dawn", "description": "Survive a night." },
+    { "id": "second_relay", "title": "Louder", "description": "Light a second relay." },
+    { "id": "five_nights", "title": "Long reception", "description": "Survive five nights on one planet." },
+    { "id": "on_air", "title": "On the air", "description": "Light all six relays and survive the last stand." }
+  ],
+  "sdk": "^0.5"
+}
