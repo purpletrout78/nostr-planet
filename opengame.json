@@ -1,7 +1,7 @@
 {
   "title": "Nostr Planet",
   "tagline": "Every key grows a planet. Keep its signal alive through the night.",
-  "description": "Walk all the way around your own tiny planet. Gather wood, stone and shards, build turrets and walls by day, and hold back the Static at night. Light all six relays and survive the last stand to win. Nostr is an open social network, not a cryptocurrency, and the game has no coins or payments. Its live activity shapes the world as you play: posts fall as stars, likes build a healing aurora and deleted posts come back as hostile echoes. Play alone, or share a planet with up to three friends who can drop in at any time.",
+  "description": "Walk all the way around your own tiny planet. Gather wood, stone and shards, build turrets and walls by day, and hold back the Static at night. Light all six relays and survive the last stand to win. Nostr is an open social network that no company owns, and its live activity shapes the world as you play: posts fall as stars, likes build a healing aurora and deleted posts come back as hostile echoes. Play alone, or share a planet with up to three friends who can drop in at any time.",
   "genre": "party-social-sandbox",
   "kind": "game",
   "build": { "command": "npm run build", "output": "dist" },
