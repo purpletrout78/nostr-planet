@@ -44,3 +44,5 @@ h1{font:800 clamp(40px,5.2vw,76px)/.95 'Unbounded Variable',sans-serif;letter-sp
 @media(max-height:700px){#offer{top:222px}#offer button{padding:7px 10px;margin-bottom:5px}#map,#side{width:140px}#map{height:140px}#offer{top:186px}}
 @media(max-width:1050px){#bar button{width:76px;padding:6px 4px}#bar b{font-size:11px;margin-left:5px}#bar .cost{font-size:10.5px;gap:4px}#bar .cost .ci{width:7px;height:7px}#me{width:170px;bottom:100px}#top{width:34vw}.r span{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.key{font:inherit;color:var(--sun);font-weight:600;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px;user-select:text}.key:focus-visible{outline:2px solid var(--sun);outline-offset:2px}.key.full{display:block;max-width:34ch;overflow-wrap:anywhere;text-decoration:none;cursor:text}
+.note{max-width:52ch;font-size:13px;margin:14px 0 0!important;text-shadow:0 1px 8px #060920}@media(max-height:700px){.note{font-size:12px;margin-top:8px!important}}

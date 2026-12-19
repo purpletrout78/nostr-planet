@@ -82,7 +82,7 @@ One browser hosts and runs the game rules for up to three guests. Messages are J
 
 Guests move their own character instantly, and the host decides everything else, including damage and resources. If the host leaves, each guest keeps a copy of the planet and plays on alone.
 
-Public STUN servers from Google and Cloudflare help the browsers find a route to each other. There is no TURN relay, so players on some strict networks cannot connect. Players in the same game can see each other's IP address.
+Public STUN servers from Google and Cloudflare help the browsers find a route to each other. There is no TURN relay, so players on some strict networks cannot connect. Players in the same game can see each other's IP address, and the Nostr relays see the address of everyone who connects. The main menu says so.
 
 ## Technologies used
 
