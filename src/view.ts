@@ -194,7 +194,7 @@ export class View {
     const a = t * 0.07; this.cam.position.set(Math.sin(a) * 96, 34, Math.cos(a) * 96); const side = innerWidth > 900 ? 24 : 0;
     this.cam.up.set(0, 1, 0); this.cam.lookAt(0, 0, 0); this.cam.translateX(-side); this.camPos.copy(this.cam.position);
     this.cursor.visible = false; this.setGhost(0, null); this.nightMix += (0.88 - this.nightMix) * Math.min(1, dt * 3);
-    const b = a + 1.75 + Math.sin(t * 0.11) * 0.3; this.sunV.set(Math.sin(b), 0.22, Math.cos(b)).normalize(); this.lightUp(new T.Vector3(0, 0, 0), t, 0, new T.Vector3(0, 1, 0)); this.sun.castShadow = false; this.lamp.intensity = 0;
+    const b = a + 1.3 + Math.sin(t * 0.11) * 0.2; this.sunV.set(Math.sin(b), 0.22, Math.cos(b)).normalize(); this.lightUp(new T.Vector3(0, 0, 0), t, 0, new T.Vector3(0, 1, 0)); this.sun.castShadow = false; this.lamp.intensity = 0;
     if (this.atmo) this.atmo.uniforms.k.value = 1.15;
   }
   private lightUp(focus: T.Vector3, t: number, aurora: number, up: T.Vector3) {
