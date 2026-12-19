@@ -20,8 +20,8 @@ interface Ring { p: T.Vector3; t: number; max: number; r: number; mesh: T.Mesh }
 
 export class View {
   r: T.WebGLRenderer; scene = new T.Scene(); cam = new T.PerspectiveCamera(50, 1, 0.5, 900); mats = M.makeMats();
-  planetGroup = new T.Group(); camF = new T.Vector3(0, 0, 1); keyF = new T.Vector3(1, 0, 0); zoom = 1; shake = 0; nightMix = 0;
-  private sun = new T.DirectionalLight(0xffffff, 3); private hemi = new T.HemisphereLight(0xffffff, 0x665544, 1.2); private lamp = new T.PointLight(0xffc98a, 0, 16, 1.4);
+  planetGroup = new T.Group(); camF = new T.Vector3(0, 0, 1); zoom = 1; shake = 0; nightMix = 0;
+  private sun = new T.DirectionalLight(0xffffff, 3); private moon = new T.DirectionalLight(0x86a0ff, 1.25); private sunV = new T.Vector3(); private hemi = new T.HemisphereLight(0xffffff, 0x665544, 1.2); private lamp = new T.PointLight(0xffc98a, 0, 16, 1.4);
   private sky: T.ShaderMaterial; private atmo!: T.ShaderMaterial; private propMesh: T.InstancedMesh[] = []; private propSlot: { m: T.InstancedMesh; i: number; mat: T.Matrix4 }[] = []; propShake = new Map<number, number>(); private propScale: Float32Array = new Float32Array();
   private enemyMesh: T.InstancedMesh[] = []; private base: T.InstancedMesh[] = []; private head: (T.InstancedMesh | null)[] = []; private headY: number[] = [];
   private bullets: T.InstancedMesh; private parts: T.InstancedMesh; private beams: T.InstancedMesh; private bars: T.InstancedMesh; private fx: Fx[] = []; private beamList: Beam[] = []; private rings: Ring[] = [];
@@ -33,7 +33,7 @@ export class View {
     this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.r.toneMapping = T.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.05; this.r.shadowMap.enabled = true; this.r.shadowMap.type = T.PCFShadowMap;
     const sc = this.sun.shadow.camera; sc.left = sc.bottom = -24; sc.right = sc.top = 24; sc.near = 5; sc.far = 110; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.normalBias = 0.06; this.sun.shadow.bias = -0.0006; this.sun.castShadow = true;
-    this.scene.add(this.sun, this.sun.target, this.hemi, this.lamp, this.planetGroup);
+    this.scene.add(this.sun, this.sun.target, this.moon, this.hemi, this.lamp, this.planetGroup);
     this.sky = new T.ShaderMaterial({
       side: T.BackSide, depthWrite: false, depthTest: false,
       uniforms: { uUp: { value: new T.Vector3(0, 1, 0) }, uN: { value: 0 }, uT: { value: 0 }, uA: { value: 0 }, uSun: { value: new T.Vector3() }, z: { value: new T.Color() }, h: { value: new T.Color() }, nz: { value: new T.Color() }, nh: { value: new T.Color() } },
@@ -41,10 +41,14 @@ export class View {
       fragmentShader: `varying vec3 d; uniform vec3 uUp, uSun, z, h, nz, nh; uniform float uN, uT, uA;
         float hs(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); }
         void main(){ vec3 n = normalize(d); float u = dot(n, uUp); float g = smoothstep(-.75, .35, u);
-          vec3 c = mix(mix(h, z, g), mix(nh, nz, g), uN);
-          float s = max(0., dot(n, uSun)); c += vec3(1.,.85,.6) * (pow(s, 350.) * 2.5 + pow(s, 9.) * .22) * (1. - uN);
+          float sd = dot(n, uSun), N = clamp(uN - sd * .32 * (1. - abs(uN * 2. - 1.)), 0., 1.), tw = 1. - abs(uN * 2. - 1.);
+          vec3 c = mix(mix(h, z, g), mix(nh, nz, g), N);
+          c = mix(c, vec3(1.,.42,.2), tw * smoothstep(.0, 1., sd) * (1. - g) * .75);
+          float s = max(0., sd), disc = smoothstep(.9945, .9957, sd); c += vec3(1.,.78,.5) * (pow(s, 90.) * .7 + pow(s, 12.) * .2) + disc * vec3(3.2,2.6,1.7);
+          float md = dot(n, -uSun), moon = smoothstep(.9962, .9968, md); c += vec3(.45,.55,.9) * pow(max(0., md), 160.) * .5 * N;
+          c = mix(c, vec3(.86,.9,1.) * (.78 + .22 * smoothstep(.35, .6, hs(floor(n * 70.)))), moon * (.35 + .65 * N));
           vec3 q = n * 150.; vec3 id = floor(q); float r = hs(id); vec3 f = fract(q) - .5;
-          float st = step(.988, r) * smoothstep(.32, .0, length(f)) * (.6 + .4 * sin(uT * 2. + r * 900.)); c += st * (.15 + uN) * vec3(.9,.95,1.);
+          float st = step(.988, r) * smoothstep(.32, .0, length(f)) * (.6 + .4 * sin(uT * 2. + r * 900.)); c += st * (.06 + N) * (1. - disc) * (1. - moon) * vec3(.9,.95,1.);
           float b = sin(n.x * 6. + uT * .3 + sin(n.z * 5. + uT * .2) * 1.6) * .5 + .5; float band = smoothstep(-.5, -.1, u) * smoothstep(.7, .1, u);
           c += uA * band * pow(b, 2.5) * mix(vec3(.2,1.,.6), vec3(.8,.3,1.), smoothstep(-.4, .5, u)) * .9;
           gl_FragColor = vec4(c, 1.);
@@ -64,7 +68,7 @@ export class View {
     this.ghost = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false })); this.ghost.matrixAutoUpdate = false; this.ghost.visible = false;
     this.ghostRing = new T.Mesh(new T.RingGeometry(0.985, 1, 64).rotateX(-Math.PI / 2), add({ color: 0x9fefff, opacity: 0.7, side: T.DoubleSide, depthTest: false })); this.ghostRing.matrixAutoUpdate = false; this.ghostRing.visible = false;
     this.cursor = new T.Mesh(new T.RingGeometry(0.4, 0.6, 4, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false })); this.cursor.matrixAutoUpdate = false; this.cursor.renderOrder = 9; this.scene.add(this.ghost, this.ghostRing, this.cursor);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 8; i++) {
       const rf = new T.Group(), a = new T.Mesh(new T.TorusGeometry(1.7, 0.16, 5, 20).rotateX(Math.PI / 2), new T.MeshBasicMaterial({ color: 0xff2f7d })), b = new T.Mesh(new T.CircleGeometry(1.7, 20).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0x14061c })), c = new T.Mesh(new T.CylinderGeometry(0.5, 1.6, 22, 10, 1, true).translate(0, 11, 0), add({ color: 0xff2f7d, opacity: 0.2, side: T.DoubleSide }));
       a.position.y = 0.5; b.position.y = 0.45; rf.add(a, b, c); rf.matrixAutoUpdate = false; rf.visible = false; this.riftMesh.push(rf); this.scene.add(rf);
     }
@@ -98,8 +102,8 @@ export class View {
     }
     geo.setAttribute('color', new T.BufferAttribute(cols, 3)); geo.setAttribute('glow', new T.BufferAttribute(new Float32Array(p.count), 1)); geo.computeVertexNormals();
     const ground = new T.Mesh(geo, this.mats.lit); ground.receiveShadow = true; G.add(ground);
-    this.water = new T.Mesh(keep(new T.IcosahedronGeometry(R + WATER, 24)), new T.MeshPhongMaterial({ color: c.water, transparent: true, opacity: 0.82, shininess: 90, specular: 0x99bbcc, flatShading: true })); G.add(this.water);
-    this.atmo = new T.ShaderMaterial({ side: T.BackSide, transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { c: { value: new T.Color(c.horizon) }, k: { value: 1 } }, vertexShader: 'varying vec3 n, e; void main(){ vec4 p = modelViewMatrix * vec4(position,1.); n = normalize(normalMatrix * normal); e = normalize(-p.xyz); gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec3 n, e; uniform vec3 c; uniform float k; void main(){ float f = max(0., -dot(n, e)); gl_FragColor = vec4(c, pow(f, 2.6) * 1.15 * k); }' });
+    this.water = new T.Mesh(keep(new T.IcosahedronGeometry(R + WATER, 24)), this.mats.sunlit(new T.MeshPhongMaterial({ color: c.water, transparent: true, opacity: 0.82, shininess: 90, specular: 0x99bbcc, flatShading: true }))); G.add(this.water);
+    this.atmo = new T.ShaderMaterial({ side: T.BackSide, transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { c: { value: new T.Color(c.horizon) }, k: { value: 1 }, uSun: this.mats.uSun }, vertexShader: 'varying vec3 n, e; varying float y; uniform vec3 uSun; void main(){ y = smoothstep(-.35, .3, dot(normalize(position), uSun)); vec4 p = modelViewMatrix * vec4(position,1.); n = normalize(normalMatrix * normal); e = normalize(-p.xyz); gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec3 n, e; varying float y; uniform vec3 c; uniform float k; void main(){ float f = max(0., -dot(n, e)); float t = 1. - abs(y * 2. - 1.); gl_FragColor = vec4(mix(c, vec3(1.,.5,.25), t * .6), pow(f, 2.6) * 1.15 * k * (.16 + .84 * y)); }' });
     G.add(new T.Mesh(keep(new T.IcosahedronGeometry(R * 1.17, 12)), this.atmo));
 
     const kinds = [M.trees(c), M.rocks(c), M.crystals(c)].flat(), count = kinds.map((_, i) => pl.props.filter((d) => d.k * 3 + d.v === i).length), used = kinds.map(() => 0);
@@ -112,7 +116,7 @@ export class View {
       while (i < n && guard++ < n * 8) { const u = unit(rr), h = pl.height(u); if (h < WATER + 0.3 || noise(u.x * 6, u.y * 6, u.z * 6, pl.seed + 21) < -0.1) continue; m.setMatrixAt(i++, stand(u, anyTangent(u).applyAxisAngle(u, rr() * 6.28), R + h - 0.04, 0.75 + rr() * 0.8)); }
       m.count = i; m.frustumCulled = false; m.receiveShadow = true; G.add(m);
     }
-    this.clouds = new T.InstancedMesh(keep(M.cloud()), new T.MeshLambertMaterial({ color: 0xffffff, flatShading: true, transparent: true, opacity: 0.88 }), 26); this.clouds.frustumCulled = false; G.add(this.clouds);
+    this.clouds = new T.InstancedMesh(keep(M.cloud()), this.mats.sunlit(new T.MeshLambertMaterial({ color: 0xffffff, flatShading: true, transparent: true, opacity: 0.88 })), 26); this.clouds.frustumCulled = false; G.add(this.clouds);
     this.cloudData = Array.from({ length: 26 }, () => ({ p: unit(rr), a: unit(rr), s: 1 + rr() * 1.5 }));
     const mk = (g: T.BufferGeometry, n: number) => { const m = new T.InstancedMesh(keep(g), this.mats.lit, n); m.frustumCulled = false; m.castShadow = true; m.count = 0; m.setColorAt(0, col.set(0xffffff)); this.scene.add(m); return m; };
     this.enemyMesh = M.enemyModels().map((g) => mk(g, 160)); this.models = M.structModels(c); this.base = this.models.map((s) => mk(s.base, 150)); this.head = this.models.map((s) => s.head ? mk(s.head, 150) : null); this.headY = this.models.map((s) => s.headY);
@@ -190,22 +194,21 @@ export class View {
     const a = t * 0.07; this.cam.position.set(Math.sin(a) * 96, 34, Math.cos(a) * 96); const side = innerWidth > 900 ? 24 : 0;
     this.cam.up.set(0, 1, 0); this.cam.lookAt(0, 0, 0); this.cam.translateX(-side); this.camPos.copy(this.cam.position);
     this.cursor.visible = false; this.setGhost(0, null); this.nightMix += (0.88 - this.nightMix) * Math.min(1, dt * 3);
-    v2.copy(this.cam.position).normalize(); this.light(v2, v1.set(Math.cos(a), 0.5, -Math.sin(a)).normalize().clone(), 0.12, t, 0, new T.Vector3(0, 1, 0)); this.sun.intensity = 3; this.sun.castShadow = false; this.lamp.intensity = 0;
+    const b = a + 1.75 + Math.sin(t * 0.11) * 0.3; this.sunV.set(Math.sin(b), 0.22, Math.cos(b)).normalize(); this.lightUp(new T.Vector3(0, 0, 0), t, 0, new T.Vector3(0, 1, 0)); this.sun.castShadow = false; this.lamp.intensity = 0;
     if (this.atmo) this.atmo.uniforms.k.value = 1.15;
   }
-  private light(up: T.Vector3, side: T.Vector3, n: number, t: number, aurora: number, skyUp: T.Vector3) {
-    const c = this.planet.pal, dir = v1.copy(up).multiplyScalar(0.85).addScaledVector(side, 0.75).normalize();
-    this.sun.target.position.copy(up).multiplyScalar(R); this.sun.position.copy(this.sun.target.position).addScaledVector(dir, 60); this.sun.target.updateMatrixWorld();
-    this.sun.color.set(c.sun).lerp(col.set(0x7f9cff), n); this.sun.intensity = 3.1 - 1.85 * n; this.hemi.position.copy(up); this.hemi.color.set(c.horizon).lerp(col.set(0x6a7fe0), n); this.hemi.groundColor.set(c.low).lerp(col.set(0x1a1535), n); this.hemi.intensity = 1.5 - 0.55 * n;
-    const u = this.sky.uniforms; u.uUp.value.copy(skyUp); u.uN.value = this.nightMix; u.uT.value = t; u.uA.value += ((aurora > 0 ? 1 : 0) - u.uA.value) * 0.03; u.uSun.value.copy(up).multiplyScalar(0.12).addScaledVector(side, 0.95).normalize(); if (this.atmo) this.atmo.uniforms.k.value = 0.75 - n * 0.45; this.mats.uTime.value = t;
+  private lightUp(focus: T.Vector3, t: number, aurora: number, up: T.Vector3) {
+    const c = this.planet.pal; this.mats.uSun.value.copy(this.sunV); this.sun.target.position.copy(focus); this.sun.position.copy(focus).addScaledVector(this.sunV, 60); this.sun.target.updateMatrixWorld();
+    const low = 1 - Math.min(1, Math.abs(up.dot(this.sunV)) * 2.2); this.sun.color.set(c.sun).lerp(col.set(0xff9a5c), low * 0.65); this.sun.intensity = 3.2; this.moon.position.copy(this.sunV).multiplyScalar(-60);
+    this.hemi.position.copy(up); this.hemi.color.set(c.horizon); this.hemi.groundColor.set(c.low); this.hemi.intensity = 1.5;
+    const u = this.sky.uniforms; u.uUp.value.copy(up); u.uN.value = this.nightMix; u.uT.value = t; u.uA.value += ((aurora > 0 ? 1 : 0) - u.uA.value) * 0.03; u.uSun.value.copy(this.sunV); if (this.atmo) this.atmo.uniforms.k.value = 0.8; this.mats.uTime.value = t;
   }
 
   draw(sim: Sim, self: string, dt: number, t: number, live: boolean) {
     const pl = this.planet, me = sim.players.get(self);
     if (live && me) {
-      tangent(me.p, this.camF); tangent(me.p, this.keyF);
-      this.nightMix += ((sim.dark ? 1 : T.MathUtils.smoothstep(7 - sim.clock, 0, 7) * 0.55) - this.nightMix) * Math.min(1, dt * 1.2);
-      this.light(me.p, this.keyF, this.nightMix, t, sim.aurora, me.p); this.sun.castShadow = this.quality !== 'low';
+      tangent(me.p, this.camF); if (this.sunV.dot(sim.sun) < 0.9) this.sunV.copy(sim.sun); else this.sunV.lerp(sim.sun, Math.min(1, dt * 6)).normalize();
+      this.nightMix = 1 - T.MathUtils.smoothstep(me.p.dot(this.sunV), -0.24, 0.2); this.lightUp(v2.copy(me.p).multiplyScalar(R).clone(), t, sim.aurora, me.p); this.sun.castShadow = this.quality !== 'low' && this.nightMix < 0.97;
       const h = R + pl.ground(me.p), z = this.zoom; v1.copy(me.p).multiplyScalar(h + 12.2 * z).addScaledVector(this.camF, -11 * z); const snap = this.camPos.distanceTo(v1) > 40 ? 1 : Math.min(1, dt * 9); this.camPos.lerp(v1, snap);
       this.look.lerp(v2.copy(me.p).multiplyScalar(h + 0.9).addScaledVector(this.camF, 3.2), snap); this.cam.position.copy(this.camPos); this.cam.up.copy(me.p);
       this.shake = Math.max(0, this.shake - dt * 2.2); if (this.shake > 0) { const s = this.shake * this.shake * 0.9; this.cam.position.x += Math.sin(t * 71) * s; this.cam.position.y += Math.sin(t * 83 + 1) * s; this.cam.position.z += Math.sin(t * 67 + 2) * s; }
@@ -242,7 +245,7 @@ export class View {
       const v = this.relays[i], on = r.lit, c = v.orb.material as T.MeshBasicMaterial; v.beam.visible = on; v.zone.visible = on && live; v.dish.rotation.y += dt * (on ? 0.9 : 0); v.dish.rotation.x = on ? 0.5 : 1.1; c.color.set(on ? (r.flash > 0 ? 0xff4a6a : pl.pal.gem) : 0x3a3550); v.orb.scale.setScalar(on ? 1 + Math.sin(t * 3 + i) * 0.1 : 0.8);
       if (on && (r.hp < r.max - 1)) bar(r.p, 7.3, r.hp / r.max);
     });
-    this.riftMesh.forEach((g, i) => { const f = sim.rifts[i]; g.visible = !!f && live; if (f) { stand(f.p, anyTangent(f.p).applyAxisAngle(f.p, t * (sim.dark ? 1.4 : 0.2)), R + pl.ground(f.p), sim.dark ? 1.15 + Math.sin(t * 6) * 0.06 : 0.75, g.matrix); g.matrixWorldNeedsUpdate = true; (g.children[2] as T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>).material.opacity = sim.dark ? 0.32 : 0.1; } });
+    this.riftMesh.forEach((g, i) => { const f = sim.rifts[i]; g.visible = !!f && live; if (f) { stand(f.p, anyTangent(f.p).applyAxisAngle(f.p, t * (f.open ? 1.4 : 0.2)), R + pl.ground(f.p), f.open ? 1.15 + Math.sin(t * 6) * 0.06 : 0.7, g.matrix); g.matrixWorldNeedsUpdate = true; (g.children[2] as T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>).material.opacity = f.open ? 0.32 : 0.07; } });
     this.starMesh.forEach((g, i) => { const s = sim.stars[i]; g.visible = !!s && live; if (s) { stand(s.p, anyTangent(s.p).applyAxisAngle(s.p, t * 2), R + pl.ground(s.p) + 0.9 + s.fall * 38 + Math.sin(t * 3 + i) * 0.15, 1, g.matrix); g.matrixWorldNeedsUpdate = true; } });
     let k = 0;
     for (const b of sim.bullets) { if (k >= 380) break; stand(b.p, b.d, R + pl.ground(b.p) + (b.kind === 2 ? 1.25 : 1), b.kind === 1 ? 1.5 : b.kind === 3 ? 1.7 : 1, m4); this.bullets.setMatrixAt(k, m4); this.bullets.setColorAt(k++, col.set([0x8ff4ff, 0xffe27a, 0xff9ab0, 0x8dff5a][b.kind])); }

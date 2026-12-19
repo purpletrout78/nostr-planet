@@ -26,11 +26,12 @@ export class Hud {
   goal(sim: Sim, me: Player): string {
     const t = sim.structs.filter((s) => s.k > 0).length;
     if (me.dead > 0) return `Reassembling in ${Math.ceil(me.dead)}…`;
-    if (sim.dark) return sim.final ? 'All six relays are lit. Hold them until dawn.' : sim.clock < 0 ? 'The sun will not rise while a Censor stands.' : 'Keep the Static off your relays.';
+    const lum = sim.light(me.p); if (sim.dark) return sim.final ? 'All six relays are lit. Hold them until dawn.' : sim.clock < 0 ? 'The sun will not rise while a Censor stands.' : lum > 0.1 ? 'Night is on your home relay. It needs you.' : 'Keep the Static off your home relay until sunrise.';
     if (sim.night === 0 && t === 0 && !sim.can(sim.price(BUILDS[1].cost))) return 'Hold left click on trees and rocks to gather.';
     if (t === 0) return 'Press 2, then click near the relay to build a turret.';
-    if (me.offer) return 'Pick an upgrade on the right.';
-    if (sim.clock < 14) return 'Static will pour from the red rifts. Get ready.';
+    if (me.offer) return 'Pick an upgrade on the right.'; const hot = sim.rifts.find((q) => q.open && sim.relays[q.goal].flash > 0); if (hot) return 'A relay on the dark side is under attack.';
+    if (lum < -0.15) return 'You are on the dark side. Static gathers here.';
+    if (sim.clock < 14) return 'Sunset is close. Static will pour from the red rift.';
     if (sim.lit < 6) return sim.night < 1 && t < 3 ? 'Face a few turrets toward the red rift on the map.' : sim.won ? 'You won. See how long the signal lasts.' : `Light all six relays (${sim.lit}/6), then survive the night.`;
     return sim.won ? 'You won. See how long the signal lasts.' : 'Last stand tonight. Build everything you can.';
   }
@@ -55,7 +56,7 @@ export class Hud {
   }
   private arrows(sim: Sim, me: Player, view: View) {
     const list: { p: T.Vector3; c: string; s: string }[] = [];
-    if (sim.dark || sim.clock < 25) sim.rifts.forEach((r) => list.push({ p: r.p, c: '#ff5d8a', s: 'rift' })); sim.relays.forEach((r, i) => { if (r.lit && r.flash > 0) list.push({ p: r.p, c: '#ffffff', s: i ? 'relay under attack' : 'home under attack' }); });
+    sim.rifts.forEach((r) => { if (r.open || (r.goal === 0 && sim.clock < 25)) list.push({ p: r.p, c: '#ff5d8a', s: 'rift' }); }); sim.relays.forEach((r, i) => { if (r.lit && r.flash > 0) list.push({ p: r.p, c: '#ffffff', s: i ? 'relay under attack' : 'home under attack' }); });
     if (!sim.dark) { let b = -1, bd = 1e9; sim.relays.forEach((r, i) => { const q = dist(r.p, me.p); if (!r.lit && q < bd) { bd = q; b = i; } }); if (b > 0 && sim.night > 0) list.push({ p: sim.relays[b].p, c: '#7df0ff', s: 'dark relay' }); } if (dist(me.p, sim.relays[0].p) > 20) list.push({ p: sim.relays[0].p, c: '#ffd166', s: 'home' });
     for (const p of sim.players.values()) if (p.id !== me.id) list.push({ p: p.p, c: `hsl(${p.hue * 360} 80% 70%)`, s: p.name });
     rt.crossVectors(view.camF, me.p); const cx = innerWidth / 2, cy = innerHeight * 0.5, W = Math.min(innerWidth * 0.3, 430), H = innerHeight * 0.27;
@@ -64,9 +65,13 @@ export class Hud {
   /** The whole sphere unrolled around you: centre is here, rim is the far side. */
   private map(sim: Sim, me: Player, f: T.Vector3) {
     const c = this.ctx, S = 160; c.clearRect(0, 0, 320, 320); c.fillStyle = 'rgba(13,17,48,.78)'; c.beginPath(); c.arc(S, S, 156, 0, 7); c.fill(); c.strokeStyle = 'rgba(190,205,255,.2)'; c.lineWidth = 2; for (const r of [52, 104]) { c.beginPath(); c.arc(S, S, r, 0, 7); c.stroke(); }
-    rt.crossVectors(f, me.p); const put = (p: T.Vector3) => { const a = Math.acos(Math.max(-1, Math.min(1, me.p.dot(p)))); toward(me.p, p, d); const r = (a / Math.PI) * 150; return [S + d.dot(rt) * r, S - d.dot(f) * r] as const; }; const dot = (p: T.Vector3, r: number, col: string) => { const [x, y] = put(p); c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
+    rt.crossVectors(f, me.p);
+    // shade the half of the planet that is in the dark
+    for (let a = 0; a < 36; a++) for (let q = 0; q < 10; q++) { const th = ((a + 0.5) / 36) * Math.PI * 2, al = ((q + 0.5) / 10) * Math.PI, sa = Math.sin(al), ca = Math.cos(al); v.copy(me.p).multiplyScalar(ca).addScaledVector(rt, Math.sin(th) * sa).addScaledVector(f, Math.cos(th) * sa); const l = sim.light(v), k = Math.min(1, Math.max(0, l * 3 + 0.5)); c.fillStyle = `rgba(255,209,120,${(0.3 * k).toFixed(3)})`; if (k < 0.02) continue; const r0 = (q / 10) * 150, r1 = r0 + 15.4, t0 = th - 0.09 - Math.PI / 2, t1 = th + 0.09 - Math.PI / 2; c.beginPath(); c.arc(S, S, r1, t0, t1); c.arc(S, S, r0, t1, t0, true); c.fill(); }
+    const put = (p: T.Vector3) => { const a = Math.acos(Math.max(-1, Math.min(1, me.p.dot(p)))); toward(me.p, p, d); const r = (a / Math.PI) * 150; return [S + d.dot(rt) * r, S - d.dot(f) * r] as const; }; const dot = (p: T.Vector3, r: number, col: string) => { const [x, y] = put(p); c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
     for (const r of sim.relays) if (r.lit) dot(r.p, 21, 'rgba(125,240,255,.16)'); for (const s of sim.structs) dot(s.p, 2.6, '#9aa6dd'); for (const r of sim.relays) { const [x, y] = put(r.p); c.fillStyle = r.lit ? (r.flash > 0 ? '#ff5d8a' : '#7df0ff') : '#59618f'; c.beginPath(); c.moveTo(x, y - 11); c.lineTo(x + 9, y + 7); c.lineTo(x - 9, y + 7); c.fill(); if (r === sim.relays[0]) { c.strokeStyle = '#ffd166'; c.lineWidth = 3; c.stroke(); } }
-    for (const r of sim.rifts) { const [x, y] = put(r.p); c.strokeStyle = '#ff5d8a'; c.lineWidth = 4; c.beginPath(); c.arc(x, y, 8, 0, 7); c.stroke(); } for (const e of sim.enemies) dot(e.p, e.k > 3 ? 6 : 3.4, '#ff5d8a'); for (const s of sim.stars) dot(s.p, 5, '#ffd166'); for (const p of sim.players.values()) if (p.id !== me.id) dot(p.p, 6, `hsl(${p.hue * 360} 80% 70%)`);
+    { const [x, y] = put(sim.sun); c.fillStyle = '#ffd166'; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill(); c.strokeStyle = '#fff3cf'; c.lineWidth = 3; c.stroke(); }
+    for (const r of sim.rifts) { if (!r.open && r.goal) continue; const [x, y] = put(r.p); c.strokeStyle = '#ff5d8a'; c.lineWidth = 4; c.beginPath(); c.arc(x, y, 8, 0, 7); c.stroke(); } for (const e of sim.enemies) dot(e.p, e.k > 3 ? 6 : 3.4, '#ff5d8a'); for (const s of sim.stars) dot(s.p, 5, '#ffd166'); for (const p of sim.players.values()) if (p.id !== me.id) dot(p.p, 6, `hsl(${p.hue * 360} 80% 70%)`);
     c.fillStyle = '#fff'; c.beginPath(); c.moveTo(S, S - 10); c.lineTo(S + 7, S + 8); c.lineTo(S, S + 4); c.lineTo(S - 7, S + 8); c.fill();
   }
 }

@@ -8,14 +8,14 @@ export interface Player {
   perks: Record<string, number>; offer: string[] | null; owed: number; fire: boolean; aim: Vector3; kills: number;
   moving: number; tp?: Vector3; gone?: boolean;
 }
-export interface Enemy { id: number; k: number; p: Vector3; f: Vector3; hp: number; max: number; slow: number; cd: number; goal: number; flash: number; echo?: boolean; tp?: Vector3 }
+export interface Enemy { id: number; k: number; p: Vector3; f: Vector3; hp: number; max: number; slow: number; cd: number; goal: number; flash: number; echo?: boolean; tp?: Vector3; role: number; w?: Vector3 } // role: 0 wave, 1 wanderer, 2 guard
 export interface Struct { id: number; k: number; p: Vector3; f: Vector3; hp: number; max: number; lvl: number; cd: number; flash: number }
 export interface Bullet { p: Vector3; d: Vector3; v: number; life: number; dmg: number; pierce: number; own: string; foe: boolean; prop: number; hit: number[]; kind: number }
 export interface Shell { p: Vector3; from: Vector3; t: number; dmg: number; rad: number }
 export interface Star { id: number; p: Vector3; t: number; amt: number; fall: number }
 export interface Prop { hp: number; max: number; t: number }
-export interface Relay { p: Vector3; lit: boolean; hp: number; max: number; cd: number; flash: number; fallen: boolean }
-export interface Rift { p: Vector3; goal: number }
+export interface Relay { p: Vector3; lit: boolean; hp: number; max: number; cd: number; flash: number; fallen: boolean; night: boolean }
+export interface Rift { p: Vector3; goal: number; open: boolean; budget: number; gap: number; cd: number; bosses: number; age: number }
 export type Ev = { e: string; p?: Vector3; q?: Vector3; n?: number; k?: number; s?: string; id?: string };
 export type Act =
   | { a: 'build'; k: number; p: number[]; f: number[] } | { a: 'up'; id: number } | { a: 'sell'; id: number }
@@ -47,12 +47,15 @@ export class Sim {
   players = new Map<string, Player>(); enemies: Enemy[] = []; structs: Struct[] = []; bullets: Bullet[] = []; shells: Shell[] = [];
   stars: Star[] = []; props: Prop[]; relays: Relay[]; rifts: Rift[] = []; events: Ev[] = [];
   over = false; won = false; final = false; kills = 0; hearts = 0; aurora = 0; auroraCd = 30; heartPulse = 0;
-  starCd = 12; starQ = 0; echoCd = 20; echoQ = 0; nid = 1; budget = 0; spawnGap = 1; spawnCd = 0; bosses = 0; dirty = true;
+  starCd = 12; starQ = 0; echoCd = 20; echoQ = 0; nid = 1; dirty = true; rush = false;
+  /** Direction to the sun. The planet turns once per home day and night. */
+  sun = new Vector3(); private east = new Vector3(); private popCd = 2;
 
   constructor(public planet: Planet, public ghost = false) {
     this.props = planet.props.map((d) => { const m = [26, 40, 55][d.k]; return { hp: m, max: m, t: 0 }; });
-    this.relays = planet.relays.map((p, i) => ({ p, lit: i === 0, hp: i === 0 ? 700 : 0, max: i === 0 ? 700 : 420, cd: 0, flash: 0, fallen: false }));
-    if (!ghost) this.rollRifts();
+    this.relays = planet.relays.map((p, i) => ({ p, lit: i === 0, hp: i === 0 ? 700 : 0, max: i === 0 ? 700 : 420, cd: 0, flash: 0, fallen: false, night: false }));
+    toward(planet.relays[0], planet.relays[1], this.east); this.turn(); this.relays.forEach((r) => { r.night = this.light(r.p) < 0; });
+    if (!ghost) { this.rollRift(0); this.relays.forEach((_, i) => this.guard(i)); }
   }
 
   addPlayer(id: string, name: string, hue: number): Player {
@@ -79,6 +82,16 @@ export class Sim {
   pay(c: Cost) { for (let i = 0; i < 3; i++) this.res[i] -= c[i]; }
   range(s: Struct) { return BUILDS[s.k].range * (1 + 0.15 * this.team('trange')) * (1 + 0.08 * (s.lvl - 1)); }
   ev(e: Ev) { this.events.push(e); }
+
+  /** Sun angle follows the home clock, so saves, guests and the host always agree on it. */
+  turn() {
+    const first = this.night === 0 && !this.dark, len = this.dark ? NIGHT : first ? DAY + 12 : DAY, f = 1 - Math.min(1, Math.max(0, this.clock / len));
+    const a = this.dark ? Math.PI / 2 + f * Math.PI : first ? -0.95 + f * (0.95 + Math.PI / 2) : -Math.PI / 2 + f * Math.PI;
+    this.sunAt(a, this.sun);
+  }
+  private sunAt(a: number, out: Vector3) { return out.copy(this.relays[0].p).multiplyScalar(Math.cos(a)).addScaledVector(this.east, Math.sin(a)); }
+  /** 1 under the noon sun, 0 on the shadow line, -1 at midnight. */
+  light(p: Vector3) { return p.dot(this.sun); }
 
   powered(p: Vector3) { return this.relays.some((r) => r.lit && dist(r.p, p) < POWER); }
   /** Why a spot cannot be built on, or null when it can. */
@@ -131,7 +144,7 @@ export class Sim {
         this.ev({ e: 'lit', p: r.p, n: this.lit });
         if (!again) { this.score += 250; for (const p of this.players.values()) this.owe(p); }
         if (this.lit === this.relays.length && !this.won) { this.final = true; this.ev({ e: 'final' }); }
-        if (!this.dark) this.rollRifts();
+        r.night = this.light(r.p) < 0; this.rollRift(a.i); for (const e of this.enemies) if (e.role === 2 && dist(e.p, r.p) < 14) { e.role = 0; e.goal = a.i; }
         return null;
       }
       case 'perk': {
@@ -144,7 +157,7 @@ export class Sim {
       }
       case 'early':
         if (!this.dark && this.clock > 5) {
-          const bonus = Math.floor(this.clock / 9); this.res[2] += bonus; this.clock = 3;
+          const bonus = Math.floor(this.clock / 9); if (this.rush) return null; this.res[2] += bonus; this.rush = true;
           this.ev({ e: 'early', n: bonus, s: me.name });
         }
         return null;
@@ -157,20 +170,47 @@ export class Sim {
     while (out.length < 3 && pool.length) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0].id);
     p.offer = out.length ? out : null; if (!out.length) p.owed = 0;
   }
-  rollRifts() {
-    const lit = this.relays.map((r, i) => ({ r, i })).filter((q) => q.r.lit);
-    const n = Math.min(4, 1 + Math.floor(this.night / 2.5) + (this.final ? 1 : 0));
-    this.rifts = [];
+  /** Pick where the next wave for relay `g` will break through: ground that is already dark at its dusk. */
+  rollRift(g: number) {
+    this.rifts = this.rifts.filter((f) => f.goal !== g); const at = this.relays[g].p, home = this.relays[0].p;
+    const dusk = this.sunAt(Math.atan2(at.dot(this.east), at.dot(home)) + Math.PI / 2, new Vector3()), n = g === 0 && this.night >= 4 ? 2 : 1;
     for (let i = 0; i < n; i++) {
-      const g = i === 0 && this.night % 2 === 0 ? lit[0] : lit[Math.floor(Math.random() * lit.length)];
-      let p = g.r.p;
-      for (let k = 0; k < 60; k++) {
-        p = unit(Math.random); const d = dist(p, g.r.p);
-        if (d > 24 && d < 34 && lit.every((q) => dist(q.r.p, p) > 20) && !this.planet.wet(p)) break;
+      let p = at;
+      for (let k = 0; k < 90; k++) {
+        p = unit(Math.random); const d = dist(p, at);
+        if (d > 22 && d < 34 && (k > 60 || p.dot(dusk) < -0.2) && this.relays.every((q) => !q.lit || dist(q.p, p) > 18) && !this.planet.wet(p)) break;
       }
-      this.rifts.push({ p, goal: g.i });
+      this.rifts.push({ p, goal: g, open: false, budget: 0, gap: 1, cd: 0.5, bosses: 0, age: 0 });
     }
     this.dirty = true;
+  }
+  /** Night has reached relay `g`: its rifts open. */
+  private openRifts(g: number) {
+    const mine = this.rifts.filter((f) => f.goal === g), lit = this.lit; if (this.night < 1) return;
+    const total = (6 + 4.4 * Math.pow(this.night, 1.22)) * (1 + 0.5 * (this.players.size - 1)) * (this.planet.trait.id === 'haunt' ? 1.25 : 1) * (this.final ? 1.3 : 1) * (g === 0 ? (lit > 1 ? 0.85 : 1) : 0.26);
+    mine.forEach((f, i) => { f.open = true; f.age = 0; f.cd = 0.5; f.budget = total / mine.length; f.gap = (NIGHT * 0.64) / Math.max(g === 0 ? 5 : 2, f.budget / 1.7); f.bosses = g === 0 && i === 0 ? (this.final ? 2 : this.night % 5 === 0 ? 1 : 0) : 0; });
+    this.dirty = true; if (g > 0) this.ev({ e: 'dusk', p: this.relays[g].p, n: g });
+  }
+  private guard(i: number) {
+    const r = this.relays[i]; if (r.lit || i === 0) return; const want = Math.min(6, 1 + this.lit + Math.floor(this.night / 3)); let n = 0;
+    for (const e of this.enemies) if (e.role === 2 && e.goal === i) n++;
+    for (const p of this.players.values()) if (dist(p.p, r.p) < 22) return;
+    for (; n < want; n++) this.stray(r.p, 2, i);
+  }
+  private stray(at: Vector3, role: number, goal = 0) {
+    const pool = ENEMIES.map((d, k) => ({ d, k })).filter((q) => q.k !== 3 && q.k < (role === 2 && this.night > 5 ? 5 : 3) && q.d.from <= Math.max(1, this.night));
+    this.spawn(pool[Math.floor(Math.random() * pool.length)].k, at, goal); const e = this.enemies[this.enemies.length - 1]; e.role = role; e.w = e.p.clone();
+  }
+  /** Wanderers: the dark side is always the crowded one, daylight only holds a few. */
+  private populate(dt: number) {
+    if ((this.popCd -= dt) > 0) return; this.popCd = 1.1; const np = this.players.size, shade: Enemy[] = [], bright: Enemy[] = [];
+    for (const e of this.enemies) if (e.role === 1) (this.light(e.p) < 0 ? shade : bright).push(e);
+    const unseen = (p: Vector3, d: number) => { for (const q of this.players.values()) if (dist(q.p, p) < d) return false; return true; };
+    const wantS = Math.min(22, 6 + this.night * 1.5) * (0.8 + 0.2 * np), wantB = this.night < 1 ? 0 : Math.min(5, 1 + this.night * 0.4), grow = (dark: boolean) => {
+      for (let k = 0; k < 30; k++) { const p = unit(Math.random), l = this.light(p); if ((dark ? l < -0.2 : l > 0.15) && unseen(p, 17) && this.relays.every((r) => !r.lit || dist(r.p, p) > 19) && !this.planet.wet(p)) { this.stray(p, 1); return; } }
+    };
+    if (this.enemies.length < 120) { if (shade.length < wantS) grow(true); if (bright.length < wantB) grow(false); }
+    if (bright.length > wantB) { const e = bright.find((q) => unseen(q.p, 17)); if (e) this.enemies.splice(this.enemies.indexOf(e), 1); } // it goes to ground
   }
 
   /** Social activity from Nostr (or the built-in simulation) becomes weather. */
@@ -184,7 +224,7 @@ export class Sim {
   spawn(k: number, at: Vector3, goal: number, echo = false) {
     const d = ENEMIES[k], p = at.clone().addScaledVector(unit(Math.random), 2.2 / R).normalize();
     const hp = d.hp * (1 + 0.14 * Math.max(0, this.night - 1)) * (k === 5 ? 0.7 + 0.3 * this.players.size : 1) * (echo ? 2 : 1);
-    this.enemies.push({ id: this.nid++, k, p, f: toward(p, this.relays[goal].p), hp, max: hp, slow: 0, cd: 0.6, goal, flash: 0, echo });
+    this.enemies.push({ id: this.nid++, k, p, f: toward(p, this.relays[goal].p), hp, max: hp, slow: 0, cd: 0.6, goal, flash: 0, echo, role: 0 });
   }
 
   step(dt: number) {
@@ -194,6 +234,7 @@ export class Sim {
     for (const s of this.structs) s.flash = Math.max(0, s.flash - dt * 5);
     for (const r of this.relays) r.flash = Math.max(0, r.flash - dt * 4);
     this.moveBullets(dt);
+    if (this.ghost) { this.clock -= dt; this.turn(); }
     if (this.ghost || this.over) return;
     this.cycle(dt); this.weather(dt); this.stepPlayers(dt); this.stepStructs(dt); this.stepEnemies(dt);
     for (const s of this.shells) {
@@ -206,38 +247,35 @@ export class Sim {
   }
 
   cycle(dt: number) {
-    this.clock -= dt;
-    if (!this.dark) {
-      if (this.clock <= 0) {
-        this.dark = true; this.night++; this.clock = NIGHT;
-        const np = this.players.size;
-        this.budget = (6 + 4.4 * Math.pow(this.night, 1.22)) * (1 + 0.5 * (np - 1)) * (1 + 0.07 * (this.lit - 1)) * (this.planet.trait.id === 'haunt' ? 1.25 : 1) * (this.final ? 1.35 : 1);
-        this.bosses = this.final ? 2 : this.night % 5 === 0 ? 1 : 0;
-        this.spawnGap = (NIGHT * 0.66) / Math.max(6, this.budget / 1.7); this.spawnCd = 0.5;
-        this.ev({ e: 'night', n: this.night, k: this.final ? 1 : 0 });
-      }
-      for (const e of this.enemies) if (!e.echo) this.hurtEnemy(e, e.max * 0.45 * dt, null, true);
-    } else {
-      this.spawnCd -= dt;
-      while (this.spawnCd <= 0 && this.budget > 0 && this.enemies.length < 130) {
-        this.spawnCd += this.spawnGap;
-        const rift = this.rifts[Math.floor(Math.random() * this.rifts.length)];
-        if (this.bosses > 0 && this.clock < NIGHT * 0.75) { this.bosses--; this.spawn(5, rift.p, rift.goal); this.ev({ e: 'boss', p: rift.p }); continue; }
-        const pool = ENEMIES.map((d, k) => ({ d, k })).filter((q) => q.d.from <= this.night);
-        const pick = Math.random() < 0.42 ? pool[0] : pool[Math.floor(Math.random() * pool.length)];
-        this.budget -= pick.d.cost; this.spawn(pick.k, rift.p, rift.goal);
-      }
-      if (this.clock <= 0) {
-        const bossAlive = this.enemies.some((e) => e.k === 5);
-        if (bossAlive && this.clock > -45) return; // the sun waits for a Censor
-        this.dark = false; this.clock = DAY; this.score += 100 * this.night;
-        if (this.planet.trait.id === 'haunt') this.res[2] += 4 + this.night;
-        for (const p of this.players.values()) { this.owe(p); if (p.dead > 0) p.dead = 0.01; }
-        if (this.final && !this.won && this.lit === this.relays.length) { this.won = true; this.final = false; this.score += 2500; this.ev({ e: 'won' }); }
-        else if (this.lit < this.relays.length) this.final = false;
-        this.rollRifts(); this.ev({ e: 'dawn', n: this.night });
+    this.clock -= dt; if (this.rush) { if (this.dark || this.clock <= 3) this.rush = false; else this.clock = Math.max(3, this.clock - dt * 17); }
+    if (!this.dark && this.clock <= 0) {
+      this.dark = true; this.night++; this.clock = NIGHT; this.ev({ e: 'night', n: this.night, k: this.final ? 1 : 0 });
+    } else if (this.dark && this.clock <= 0 && !(this.clock > -45 && this.enemies.some((e) => e.k === 5))) { // the sun waits for a Censor
+      this.dark = false; this.clock = DAY; this.score += 100 * this.night;
+      if (this.planet.trait.id === 'haunt') this.res[2] += 4 + this.night;
+      for (const p of this.players.values()) { this.owe(p); if (p.dead > 0) p.dead = 0.01; }
+      if (this.final && !this.won && this.lit === this.relays.length) { this.won = true; this.final = false; this.score += 2500; this.ev({ e: 'won' }); }
+      else if (this.lit < this.relays.length) this.final = false;
+      this.relays.forEach((_, i) => this.guard(i)); this.ev({ e: 'dawn', n: this.night });
+    }
+    this.turn();
+    // Every relay lives through its own night as the planet turns.
+    this.relays.forEach((r, i) => {
+      const n = i === 0 ? this.dark : this.light(r.p) < 0; if (n === r.night) return; r.night = n; if (!r.lit) return;
+      if (n) this.openRifts(i); else this.rollRift(i);
+    });
+    for (const f of this.rifts) {
+      if (!f.open) continue; f.cd -= dt; f.age += dt;
+      while (f.cd <= 0 && f.budget > 0 && this.enemies.length < 140) {
+        f.cd += f.gap;
+        if (f.bosses > 0 && f.age > NIGHT * 0.25) { f.bosses--; this.spawn(5, f.p, f.goal); this.ev({ e: 'boss', p: f.p }); continue; }
+        const pool = ENEMIES.map((d, k) => ({ d, k })).filter((q) => q.d.from <= this.night), pick = Math.random() < 0.42 ? pool[0] : pool[Math.floor(Math.random() * pool.length)];
+        f.budget -= pick.d.cost; this.spawn(pick.k, f.p, f.goal);
       }
     }
+    // A wave does not outlive its night: sunrise at the relay it came for burns it off.
+    for (const e of this.enemies) if (e.role === 0 && !e.echo && !this.relays[e.goal].night && this.light(e.p) > -0.15) this.hurtEnemy(e, e.max * 0.3 * dt, null, true);
+    this.populate(dt);
   }
 
   weather(dt: number) {
@@ -277,7 +315,7 @@ export class Sim {
     this.stars = this.stars.filter((s) => s.t > 0);
     const mend = this.team('mend');
     if (mend) { for (const s of this.structs) s.hp = Math.min(s.max, s.hp + mend * 1.6 * dt); for (const r of this.relays) if (r.lit) r.hp = Math.min(r.max, r.hp + mend * 2 * dt); }
-    if (!this.dark) for (const r of this.relays) if (r.lit) r.hp = Math.min(r.max, r.hp + 9 * dt);
+    for (const r of this.relays) if (r.lit && !r.night) r.hp = Math.min(r.max, r.hp + 9 * dt);
     for (let i = 0; i < this.props.length; i++) {
       const q = this.props[i];
       if (q.t > 0) { q.t -= dt; if (q.t <= 0) { q.t = 0; if (this.structs.some((s) => dist(s.p, this.planet.props[i].p) < 1.6)) q.t = 20; else { q.hp = q.max; this.ev({ e: 'grow', n: i }); } } }
@@ -291,7 +329,7 @@ export class Sim {
         if (p.dead <= 0) { p.dead = 0; p.hp = this.maxHp(p); p.p.copy(this.relays[0].p); glide(p.p, anyTangent(p.p), 4); tangent(p.p, p.f); this.ev({ e: 'respawn', p: p.p.clone(), id: p.id }); }
         continue;
       }
-      if (!this.dark) p.hp = Math.min(this.maxHp(p), p.hp + 5 * dt);
+      if (this.light(p.p) > 0) p.hp = Math.min(this.maxHp(p), p.hp + 5 * dt);
       p.cd -= dt;
       if (p.fire && p.cd <= 0) this.shoot(p);
     }
@@ -357,6 +395,7 @@ export class Sim {
 
   hurtEnemy(e: Enemy, dmg: number, own: string | null, burn = false) {
     if (e.hp <= 0) return;
+    if (!burn && this.light(e.p) > 0.1) dmg *= 1.35; // sunlight makes Static brittle
     e.hp -= dmg; if (!burn) e.flash = 1;
     if (e.hp > 0) return;
     this.ev({ e: 'die', p: e.p.clone(), k: e.k });
@@ -390,7 +429,7 @@ export class Sim {
     if (r.hp > 0) return;
     r.hp = 0; r.lit = false; r.fallen = true; this.dirty = true; this.ev({ e: 'dark', p: r.p, n: i });
     if (i === 0) { this.over = true; this.ev({ e: 'over' }); return; }
-    for (const f of this.rifts) if (f.goal === i) f.goal = 0;
+    this.rifts = this.rifts.filter((f) => f.goal !== i);
   }
 
   stepStructs(dt: number) {
@@ -443,16 +482,20 @@ export class Sim {
       e.slow = Math.max(0, e.slow - dt); e.cd -= dt;
       if (!this.relays[e.goal].lit) { let b = 0, bd = 1e9; this.relays.forEach((r, j) => { const q = dist(r.p, e.p); if (r.lit && q < bd) { bd = q; b = j; } }); e.goal = b; }
       const goal = this.relays[e.goal]; let tp = goal.p, reach = 1.7 + d.r, tl: Player | null = null, ts: Struct | null = null;
-      let pd = e.echo ? 60 : 6.5;
+      const lum = this.light(e.p); let pd = e.echo ? 60 : e.role ? (lum < 0 ? 10 : 7) : 6.5;
       for (const p of this.players.values()) if (p.dead <= 0) { const q = dist(p.p, e.p); if (q < pd) { pd = q; tl = p; tp = p.p; reach = 0.75 + d.r; } }
       // Buildings touching the path get chewed; spitters and fuses look further ahead.
       let sd = e.k === 2 ? 8.5 : e.k === 3 ? 3.4 : 0.95 + d.r;
       for (const s of this.structs) { const q = dist(s.p, e.p); if (q < sd && s.hp > 0) { if (e.k < 2 || e.k > 3) { toward(e.p, s.p, tmp2); if (tmp2.dot(toward(e.p, tp, tmp)) < 0.1) continue; } sd = q; ts = s; } }
       if (ts) { tl = null; tp = ts.p; reach = 0.95 + d.r; }
+      if (e.role && !tl && !ts) { // nobody around: wander, or keep near the relay it guards
+        if (!e.w || dist(e.w, e.p) < 1) { if (e.cd > 0) continue; e.cd = 1 + Math.random() * 2.5; const c = e.role === 2 ? this.relays[e.goal].p.clone() : e.p.clone(); glide(c, anyTangent(c).applyAxisAngle(c, Math.random() * 6.28), 3 + Math.random() * (e.role === 2 ? 3 : 7)); if (e.role === 1 && this.relays.some((r) => r.lit && dist(r.p, c) < 17)) continue; e.w = c; }
+        toward(e.p, e.w, tmp); e.f.lerp(tmp, Math.min(1, dt * 4)); tangent(e.p, e.f); glide(e.p, e.f, d.spd * 0.42 * dt); tangent(e.p, e.f); continue;
+      }
       const far = dist(tp, e.p); toward(e.p, tp, tmp); e.f.lerp(tmp, Math.min(1, dt * 7)); tangent(e.p, e.f);
       const ranged = e.k === 2, stop = ranged ? 8 : reach;
       if (far > stop) {
-        let sp = d.spd * fast * (e.slow > 0 ? 0.5 : 1) * (this.planet.wet(e.p) ? 0.7 : 1); tmp.copy(e.f).multiplyScalar(sp);
+        let sp = d.spd * fast * (e.slow > 0 ? 0.5 : 1) * (lum > 0.1 ? 0.75 : 1) * (this.planet.wet(e.p) ? 0.7 : 1); tmp.copy(e.f).multiplyScalar(sp);
         for (let j = 0; j < E.length; j++) if (j !== i) { const o = E[j], q = dist(o.p, e.p), m = (ENEMIES[o.k].r + d.r) * 0.95; if (q < m && q > 1e-3) { toward(o.p, e.p, tmp2); tmp.addScaledVector(tmp2, (1 - q / m) * 3.5); } }
         e.p.addScaledVector(tmp, dt / R).normalize();
       } else if (e.cd <= 0) {
@@ -477,16 +520,18 @@ export class Sim {
   // ---- save games and network state ----
   save() {
     return {
-      v: 1, key: this.planet.key, t: this.t, n: this.night, d: this.dark, c: this.clock, r: this.res, sc: this.score, k: this.kills, w: this.won, fi: this.final,
+      v: 2, key: this.planet.key, t: this.t, n: this.night, d: this.dark, c: this.clock, r: this.res, sc: this.score, k: this.kills, w: this.won, fi: this.final,
       rel: this.relays.map((r) => [+r.lit, Math.round(r.hp), +r.fallen]), st: this.structs.map((s) => [s.id, s.k, ...arr(s.p), ...arr(s.f), Math.round(s.hp), Math.round(s.max), s.lvl]),
-      pr: this.props.map((q, i) => [i, Math.ceil(q.t)]).filter((q) => q[1] > 0), ri: this.rifts.map((f) => [...arr(f.p), f.goal]), id: this.nid,
+      pr: this.props.map((q, i) => [i, Math.ceil(q.t)]).filter((q) => q[1] > 0), ri: this.rifts.map((f) => [...arr(f.p), f.goal, +f.open, Math.round(f.budget), f.gap, f.bosses]), id: this.nid,
       pl: [...this.players.values()].map((p) => ({ id: p.id, perks: p.perks, owed: p.owed })),
     };
   }
   load(s: ReturnType<Sim['save']>) {
     this.t = s.t; this.night = s.n; this.dark = s.d; this.clock = s.c; this.res = [...s.r] as Cost; this.score = s.sc; this.kills = s.k; this.won = s.w; this.final = s.fi; this.nid = s.id + 1000;
     s.rel.forEach((q, i) => { const r = this.relays[i]; r.lit = !!q[0]; r.hp = q[1]; r.fallen = !!q[2]; });
-    this.setStructs(s.st); this.setRifts(s.ri);
+    this.setStructs(s.st); this.turn(); this.relays.forEach((r, i) => { r.night = i === 0 ? this.dark : this.light(r.p) < 0; });
+    if (s.v >= 2) this.setRifts(s.ri); else { this.rifts = []; this.relays.forEach((r, i) => { if (r.lit) this.rollRift(i); }); } // older saves had one shared night
+    if (!this.ghost) { this.enemies = []; this.relays.forEach((_, i) => this.guard(i)); }
     for (const q of this.props) { q.t = 0; q.hp = q.max; }
     for (const [i, t] of s.pr) if (this.props[i]) this.props[i].t = t;
   }
@@ -494,7 +539,7 @@ export class Sim {
     const old = new Map(this.structs.map((s) => [s.id, s]));
     this.structs = a.map((q) => { const o = old.get(q[0]); return { id: q[0], k: q[1], p: vec(q.slice(2, 5)).normalize(), f: o ? o.f : vec(q.slice(5, 8)), hp: q[8], max: q[9], lvl: q[10], cd: 0, flash: o && o.hp > q[8] ? 1 : 0 }; });
   }
-  setRifts(a: number[][]) { this.rifts = a.map((q) => ({ p: vec(q).normalize(), goal: q[3] })); }
+  setRifts(a: number[][]) { this.rifts = a.map((q) => ({ p: vec(q).normalize(), goal: q[3], open: !!q[4], budget: q[5] || 0, gap: q[6] || 1, cd: 0.5, bosses: q[7] || 0, age: 0 })); }
   /** Compact host snapshot. Structures travel only when something changed or on a slow beat. */
   snap(full: boolean) {
     const o: Record<string, unknown> = {
@@ -504,7 +549,7 @@ export class Sim {
       r: this.relays.map((r) => [+r.lit, Math.round(r.hp), +r.fallen]), s: this.stars.map((s) => [s.id, ...arr(s.p), s.fall]),
       x: this.events.map((e) => ({ ...e, p: e.p && arr(e.p), q: e.q && arr(e.q) })),
     };
-    if (full) { o.st = this.structs.map((s) => [s.id, s.k, ...arr(s.p), ...arr(s.f), Math.round(s.hp), Math.round(s.max), s.lvl]); o.ri = this.rifts.map((f) => [...arr(f.p), f.goal]); }
+    if (full) { o.st = this.structs.map((s) => [s.id, s.k, ...arr(s.p), ...arr(s.f), Math.round(s.hp), Math.round(s.max), s.lvl]); o.ri = this.rifts.map((f) => [...arr(f.p), f.goal, +f.open]); }
     return o;
   }
   /** Client side: adopt the host's truth, keep our own position unless we were moved. */
@@ -514,7 +559,7 @@ export class Sim {
     this.enemies = o.e.map((q: number[]) => {
       const tp = vec(q.slice(2, 5)).normalize(), was = old.get(q[0]);
       if (was) { if (q[5] < was.hp - 1) was.flash = 1; was.tp = tp; was.hp = q[5]; was.slow = q[7]; return was; }
-      return { id: q[0], k: q[1], p: tp.clone(), tp, f: anyTangent(tp), hp: q[5], max: q[6], slow: q[7], cd: 0, goal: 0, flash: 0, echo: !!q[8] };
+      return { id: q[0], k: q[1], p: tp.clone(), tp, f: anyTangent(tp), hp: q[5], max: q[6], slow: q[7], cd: 0, goal: 0, flash: 0, echo: !!q[8], role: 0 };
     });
     const seen = new Set<string>();
     for (const q of o.p) {

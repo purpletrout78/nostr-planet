@@ -1,6 +1,6 @@
 # Nostr Planet
 
-A browser survival-sandbox on a tiny round planet, for one to four players. Every Nostr public key grows its own planet. Gather and build by day, hold back the Static at night, and light all six relays to win.
+A browser survival-sandbox on a tiny round planet, for one to four players. Every Nostr public key grows its own planet. The planet turns, so half of it is always dark. Gather and build in the sunlight, hold back the Static when night reaches your relays, and light all six to win.
 
 Built for OpenGame Game Jam #1.
 

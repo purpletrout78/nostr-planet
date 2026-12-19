@@ -30,9 +30,22 @@ function rough(g: T.BufferGeometry, amt: number, seed: number) {
   return g;
 }
 
-export interface Mats { lit: T.MeshLambertMaterial; sway: T.MeshLambertMaterial; uTime: { value: number } }
+export interface Mats { lit: T.MeshLambertMaterial; sway: T.MeshLambertMaterial; uTime: { value: number }; uSun: { value: T.Vector3 }; sunlit: <A extends T.Material>(m: A) => A }
+/** Day and night belong to the ground you look at: light 0 is the sun, light 1 the moon, and each only reaches its own half. */
+function daylight(s: { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader: string }, uSun: { value: T.Vector3 }) {
+  s.uniforms.uSun = uSun;
+  s.vertexShader = 'varying float vDay; uniform vec3 uSun;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    vec4 wPos = vec4(transformed, 1.);
+    #ifdef USE_INSTANCING
+    wPos = instanceMatrix * wPos;
+    #endif
+    vDay = smoothstep(-.2, .16, dot(normalize((modelMatrix * wPos).xyz), uSun));`);
+  const begin = T.ShaderChunk.lights_fragment_begin, call = 'getDirectionalLightInfo( directionalLight, directLight );';
+  if (!begin.includes(call)) console.warn('three.js light chunk changed: day and night will look flat');
+  s.fragmentShader = 'varying float vDay;\n' + s.fragmentShader.replace('#include <lights_fragment_begin>', begin.replace(call, call + '\n directLight.color *= UNROLLED_LOOP_INDEX == 0 ? vDay : 1. - vDay;') + '\n irradiance *= mix(vec3(.3, .36, .78), vec3(1.), vDay);');
+}
 export function makeMats(): Mats {
-  const uTime = { value: 0 };
+  const uTime = { value: 0 }, uSun = { value: new T.Vector3(0, 1, 0) };
   const mk = (sway: boolean) => {
     const m = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     m.onBeforeCompile = (s) => {
@@ -46,12 +59,12 @@ export function makeMats(): Mats {
         float ph = 0.;
         #endif
         transformed.x += sin(uTime * 1.7 + ph) * w; transformed.z += cos(uTime * 1.3 + ph * 1.3) * w;` : ''}`);
-      s.fragmentShader = 'varying float vGlow;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vGlow;');
+      s.fragmentShader = 'varying float vGlow;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vGlow;'); daylight(s, uSun);
     };
-    m.customProgramCacheKey = () => 'np' + sway;
+    m.customProgramCacheKey = () => 'npd' + sway;
     return m;
   };
-  return { lit: mk(false), sway: mk(true), uTime };
+  return { lit: mk(false), sway: mk(true), uTime, uSun, sunlit: (m) => { m.onBeforeCompile = (s) => daylight(s, uSun); m.customProgramCacheKey = () => 'npday'; return m; } };
 }
 
 import type { Palette } from './planet';
